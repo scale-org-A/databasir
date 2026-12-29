@@ -1,0 +1,80 @@
+package com.databasir.core.infrastructure.connection;
+
+import com.databasir.common.codec.Aes;
+import com.databasir.core.domain.DomainErrors;
+import com.databasir.dao.impl.SysKeyDao;
+import com.databasir.dao.tables.pojos.DataSource;
+import com.databasir.dao.tables.pojos.DataSourceProperty;
+import com.databasir.dao.tables.pojos.SysKey;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.List;
+import java.util.Properties;
+
+@Component
+@RequiredArgsConstructor
+public class DatabaseConnectionService {
+
+    private final List<DatabaseConnectionFactory> factories;
+
+    private final SysKeyDao sysKeyDao;
+
+    public Connection create(DataSource dataSource,
+                             List<DataSourceProperty> dataSourceProperties) {
+        SysKey sysKey = sysKeyDao.selectTopOne();
+        String username = dataSource.getUsername();
+        String password = Aes.decryptFromBase64Data(dataSource.getPassword(), sysKey.getAesKey());
+        String url = dataSource.getUrl();
+
+        Properties info = new Properties();
+        dataSourceProperties.forEach(prop -> info.put(prop.getKey(), prop.getValue()));
+        try {
+            DatabaseConnectionFactory.Context context = DatabaseConnectionFactory.Context.builder()
+                .username(username)
+                .password(password)
+                .url(url)
+                .databaseName(dataSource.getDatabaseName())
+                .schemaName(dataSource.getSchemaName())
+                .properties(info)
+                .databaseType(dataSource.getDatabaseType())
+                .build();
+            return factories.stream()
+                .filter(factory -> factory.support(dataSource.getDatabaseType()))
+                .findFirst()
+                .orElseThrow(DomainErrors.DATABASE_TYPE_NOT_SUPPORT::exception)
+                .getConnection(context);
+        } catch (SQLException e) {
+            throw DomainErrors.DATABASE_CONNECT_FAILED.exception(e);
+        }
+    }
+
+    public void testConnection(String username,
+                               String password,
+                               String url,
+                               String databaseName,
+                               String schemaName,
+                               String databaseType,
+                               Properties properties) {
+        try {
+            DatabaseConnectionFactory.Context context = DatabaseConnectionFactory.Context.builder()
+                .username(username)
+                .password(password)
+                .url(url)
+                .databaseName(databaseName)
+                .schemaName(schemaName)
+                .properties(properties)
+                .databaseType(databaseType)
+                .build();
+            factories.stream()
+                .filter(factory -> factory.support(databaseType))
+                .findFirst()
+                .orElseThrow(DomainErrors.DATABASE_TYPE_NOT_SUPPORT::exception)
+                .getConnection(context);
+        } catch (SQLException e) {
+            throw DomainErrors.DATABASE_CONNECT_FAILED.exception(e);
+        }
+    }
+}

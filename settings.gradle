@@ -1,0 +1,6 @@
+rootProject.name = 'databasir'
+include 'meta'
+include 'api'
+include 'common'
+include 'dao'
+include 'core'
